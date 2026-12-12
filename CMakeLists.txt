@@ -1,0 +1,59 @@
+
+cmake_minimum_required(VERSION 3.24)
+set(NAME main)
+project(${NAME}
+    VERSION 1.0
+    LANGUAGES C CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Vulkan REQUIRED)
+
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(libs/glfw)
+add_subdirectory(libs/glm)
+add_subdirectory(libs/volk)
+
+add_library(VMA INTERFACE)
+target_include_directories(VMA INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/lib/VulkanMemoryAllocator/include
+)
+
+find_library(Slang_LIBRARY NAMES slang slang-compiler HINTS "$ENV{VULKAN_SDK}/lib" REQUIRED)
+
+add_executable(${PROJECT_NAME}
+    src/main.cpp
+    src/utils/vulk-utils.cpp
+    src/renderer/vulk-swapchain.cpp
+    src/renderer/vulk-staging-uploader.cpp
+    src/renderer/vulk-resource-allocator.cpp
+    src/renderer/vulk-descriptor-allocator.cpp
+    src/renderer/vulk-command-buffer.cpp
+    src/core/vulk-window.cpp
+    src/core/vulk-debug.cpp
+)
+
+target_include_directories(${PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    Vulkan::Vulkan
+    volk
+    glfw
+    glm::glm
+    VMA
+    ${Slang_LIBRARY}
+)
+
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    GLM_FORCE_RADIANS
+    GLM_FORCE_DEPTH_ZERO_TO_ONE
+    VK_NO_PROTOTYPES
+)

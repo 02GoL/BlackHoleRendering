@@ -4,7 +4,6 @@
 #include "vulk-window.h"
 #include "vulk-debug.h"
 #include "vulk-camera.h"
-#define TINYOBJLOADER_IMPLEMENTATION
 
 #include "../renderer/vulk-swapchain.h"
 #include "../renderer/vulk-resource-allocator.h"
@@ -18,8 +17,6 @@
 #include "../renderer/pipelines/vulk-compute-pipeline.h"
 #include "../renderer/vulk-descriptor-allocator.h"
 
-#define STB_IMAGE_IMPLEMENTATION
-#include "../utils/stb_image.h"
 #include <thread>
 #include <iostream>
 #include <vector>

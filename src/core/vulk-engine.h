@@ -60,6 +60,11 @@ class VulkEngine {
         }
 
         void run() {               
+            initCamera();
+            initGeodesic();
+
+            initGeodesicPipeline();
+
             double lastTime = glfwGetTime();
 
             while(!vulkWindow_->shouldClose()) {
@@ -85,6 +90,65 @@ class VulkEngine {
 
                 VkCommandBuffer cmdBuf = vulkCommandBuffer_->aquireCommandBuffer(frameIndex_);
                 vulkStagingUploader_->cmdBeginRecording(cmdBuf);
+                
+                {
+                    vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, geodesicPipeline_.pipeline);
+                    std::array<VkDescriptorSet, 2> geodesicSets{
+                        camDescriptor_[frameIndex_].descriptorSet,       // set 0: camera
+                        geodesicDescriptors_[frameIndex_].descriptorSet // set 1: output image
+                    };
+                    vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, 
+                        geodesicPipeline_.pipelineLayout, 0, static_cast<uint32_t>(geodesicSets.size()), 
+                        geodesicSets.data(), 0, nullptr);
+
+                    ComputeGeodesicPC computePush {
+                        .resolution = glm::vec2(width_, height_),
+                        .deltaTime = deltaTime,
+                    };
+                    vkCmdPushConstants(cmdBuf, geodesicPipeline_.pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 
+                        0, sizeof(ComputeGeodesicPC), &computePush);
+
+                    VkImageMemoryBarrier2 toGeneralBarrier {
+                        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                        .srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        .srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                        .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                        .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                        .image = geodesicTextures_[frameIndex_].vulkImage.image,
+                        .subresourceRange = {
+                            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                            .levelCount = 1,
+                            .layerCount = 1
+                        }
+                    };
+                    vulkStagingUploader_->cmdSubmitBarrier(cmdBuf, toGeneralBarrier);
+
+                    const uint32_t groupCountX = (static_cast<uint32_t>(width_) + 15) / 16;
+                    const uint32_t groupCountY = (static_cast<uint32_t>(height_) + 15) / 16;
+                    vkCmdDispatch(cmdBuf, groupCountX, groupCountY, 1);
+
+                    // uint32_t workgroupCount = (PARTICLECOUNT + 255) / 256;
+                    // vkCmdDispatch(cmdBuf, workgroupCount, 1, 1);
+                    uint32_t nextFrame = (frameIndex_ + 1) % MAXFRAMESINFLIGHT_;
+                    VkImageMemoryBarrier2 toSampledBarrier {
+                        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                        .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                        .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                        .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+                        .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        .image = geodesicTextures_[frameIndex_].vulkImage.image,
+                        .subresourceRange = {
+                            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                            .levelCount = 1,
+                            .layerCount = 1
+                        }
+                    };
+                    vulkStagingUploader_->cmdSubmitBarrier(cmdBuf, toSampledBarrier);
+                }
 
                 std::vector<VkImageMemoryBarrier2> outputBarriers {
                     VkImageMemoryBarrier2 {
@@ -168,6 +232,33 @@ class VulkEngine {
                 };
 
                 vkCmdSetScissor(cmdBuf, 0, 1, &scissor);
+
+                {
+                    glm::mat4 view = camera_.getViewMatrix();
+                    glm::mat4 proj = glm::perspective(glm::radians(45.0f), 
+                                    static_cast<float>(width_) / static_cast<float>(height_), 
+                                    0.1f, 100.0f);
+                    proj[1][1] *= -1.0f;
+
+                    CameraUBO cameraUBO{
+                        .model = glm::mat4(1.0f),
+                        .view = glm::inverse(camera_.getViewMatrix()),
+                        .proj = glm::inverse(proj),
+                        .pos = glm::vec4(camera_.getPosition(), 1.0)
+                    };
+                    camBuffer_[frameIndex_].bindData(&cameraUBO, sizeof(cameraUBO));
+
+                    CameraPushConstants skyboxPush{};
+                    skyboxPush.viewProj = glm::inverse(proj); 
+                    skyboxPush.model = glm::inverse(view);
+
+                    vkCmdBindPipeline(cmdBuf,VK_PIPELINE_BIND_POINT_GRAPHICS,
+                        geodesicRenderPipeline_.pipeline);
+                    vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_GRAPHICS, geodesicRenderPipeline_.pipelineLayout, 
+                        0, 1, &geodesicRenderDescriptors_[frameIndex_].descriptorSet, 0, nullptr);
+                    vkCmdDraw(cmdBuf, 3, 1, 0, 0);
+                }
+                
                 vkCmdEndRendering(cmdBuf);
 
                 std::vector<VkImageMemoryBarrier2> barrierPresent {
@@ -240,6 +331,27 @@ class VulkEngine {
                 }
             }
             vkDeviceWaitIdle(ctx_.device);
+            {
+                vulkComputePipe_->destroy(geodesicPipeline_);
+                vulkGraphicsPipe_->destroyPipeline(geodesicRenderPipeline_);
+                for(VulkTexture texture : geodesicTextures_) {
+                    vulkResourceAllocator_->destroyTexture(texture);
+                }
+                for(VulkDescriptor descriptor : geodesicDescriptors_) {
+                    vulkDescriptorBuilder_->destroy(descriptor);
+                }
+                for(VulkDescriptor descriptor : geodesicRenderDescriptors_) {
+                    vulkDescriptorBuilder_->destroy(descriptor);
+                }
+            }
+            {
+                for(VulkBuffer buffer : camBuffer_) {
+                    vulkResourceAllocator_->destroyBuffer(buffer);
+                }
+                for(VulkDescriptor descriptor : camDescriptor_) {
+                    vulkDescriptorBuilder_->destroy(descriptor);
+                }
+            }
         }
 
     private:
@@ -262,6 +374,12 @@ class VulkEngine {
         std::vector<VulkBuffer> camBuffer_;
         std::vector<VulkDescriptor> camDescriptor_;
         
+        VulkPipelineState geodesicPipeline_;
+        std::vector<VulkTexture> geodesicTextures_;
+        std::vector<VulkDescriptor> geodesicDescriptors_;
+
+        VulkPipelineState geodesicRenderPipeline_;
+        std::vector<VulkDescriptor> geodesicRenderDescriptors_;
 
         VulkBuffer vBuffer_;
         std::vector<VulkBuffer> sBuffer_;
@@ -299,6 +417,70 @@ class VulkEngine {
 
                 vulkDescriptorBuilder_->clearDescriptor();
             }      
+        }
+
+        void initGeodesic() {
+            geodesicTextures_.resize(MAXFRAMESINFLIGHT_);
+            geodesicDescriptors_.resize(MAXFRAMESINFLIGHT_);
+            geodesicRenderDescriptors_.resize(MAXFRAMESINFLIGHT_);
+
+            for(uint32_t i = 0; i < MAXFRAMESINFLIGHT_; ++i) {
+                geodesicTextures_[i] = vulkResourceAllocator_->createTextrue(width_, height_,
+                    VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+                geodesicTextures_[i].sampler = vulkResourceAllocator_->createSampler(VK_FILTER_LINEAR);
+                geodesicTextures_[i].descriptorInfo.sampler = geodesicTextures_[i].sampler;    
+
+                vulkDescriptorBuilder_->addBinding(0,
+                    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT);
+
+                geodesicDescriptors_[i] = vulkDescriptorBuilder_->build();
+
+                vulkDescriptorBuilder_->writeImage(geodesicDescriptors_[i], 0, 
+                    geodesicTextures_[i].vulkImage.imageView, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL);
+
+                vulkDescriptorBuilder_->clearDescriptor();
+                
+                vulkDescriptorBuilder_->addBinding(0,
+                    VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_FRAGMENT_BIT);
+                vulkDescriptorBuilder_->addBinding(1,
+                    VK_DESCRIPTOR_TYPE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT);
+
+                geodesicRenderDescriptors_[i] = vulkDescriptorBuilder_->build();
+
+                vulkDescriptorBuilder_->writeImage(geodesicRenderDescriptors_[i], 0, geodesicTextures_[i].vulkImage.imageView, 
+                    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                vulkDescriptorBuilder_->writeSampler(geodesicRenderDescriptors_[i], 1, geodesicTextures_[i].sampler);
+                
+                vulkDescriptorBuilder_->clearDescriptor();
+            }
+        }
+
+        void initGeodesicPipeline() {
+            VkShaderModule smShader = createShaderModule(ctx_.device, "geodesic", "src/shaders/geodesic.slang");
+            vulkComputePipe_->createShaderStage(smShader, "main");
+            vulkComputePipe_->addPushConstant(sizeof(ComputeGeodesicPC));
+            vulkComputePipe_->addDescriptorSet({ 
+                camDescriptor_[0].descriptorSetLayout,
+                geodesicDescriptors_[0].descriptorSetLayout
+             });
+            
+            geodesicPipeline_ = vulkComputePipe_->build();
+            destroyShaderModule(ctx_.device, smShader);
+
+            smShader = createShaderModule(ctx_.device, "renderer", "src/shaders/schwarzschild.slang");
+            VkFormat colorFormat[] = { vulkSwapchain_->getImageFormat() };
+            
+            vulkGraphicsPipe_->setDepthFormat(vulkSwapchain_->getDepthImageFormat());
+            vulkGraphicsPipe_->setColorFormat(colorFormat, 1);
+
+            vulkGraphicsPipe_->createShaderStage(VK_SHADER_STAGE_VERTEX_BIT, smShader, "vertexMain");
+            vulkGraphicsPipe_->createShaderStage(VK_SHADER_STAGE_FRAGMENT_BIT, smShader, "fragmentMain");
+            vulkGraphicsPipe_->addDescriptorSet({ 
+                geodesicRenderDescriptors_[0].descriptorSetLayout
+            });
+            
+            geodesicRenderPipeline_ = vulkGraphicsPipe_->buildPipeline();
+            destroyShaderModule(ctx_.device, smShader);
         }
 
 

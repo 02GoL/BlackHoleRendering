@@ -1,19 +1,21 @@
 // geodesic.slang
 
 static const int MAX_STEPS = 256;
-static const float STEP_SIZE = 0.16;
+static const float STEP_SIZE = 0.5;
 static const float DISK_IN = 2.6;
 static const float DISK_OUT = 12.0;
 
-struct CameraUBOa {
+struct CameraUBO {
     float4x4 model;
     float4x4 view;
     float4x4 proj;
     float4 pos;
 };
 
-[[vk::binding(0, 0)]] ConstantBuffer<CameraUBOa> camera;
+[[vk::binding(0, 0)]] ConstantBuffer<CameraUBO> camera;
 [[vk::binding(0, 1)]] RWTexture2D<float4> outImage_;
+[[vk::binding(0, 2)]] Texture2D<float4> panorama;
+[[vk::binding(1, 2)]] SamplerState panoramaSampler;
 
 struct PushConstants {
     float2 resolution;
@@ -57,11 +59,15 @@ float4 shadeDisk(float3 hitPos, float diskIn, float diskOut) {
     return float4(color * 1.4, alpha * 0.85);
 }
 
-float3 sampleSky(float3 dir) {
+float3 samplePanorama(float3 dir)
+{
     dir = normalize(dir);
-    float h = frac(sin(dot(floor(dir * 250.0), float3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float stars = pow(h, 24.0);
-    return float3(stars) + float3(0.01, 0.015, 0.03);
+    float2 uv;
+    uv.x = atan2(dir.z, dir.x) / (2.0 * 3.14159265) + 0.5;
+    uv.y = acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265;
+
+    float3 col = panorama.SampleLevel(panoramaSampler, uv, 0).rgb;
+    return pow(col, float3(2.2, 2.2, 2.2)); // Remove this line if using VK_FORMAT_*_SRGB
 }
 
 [shader("compute")]
@@ -126,8 +132,8 @@ void main(uint3 tid : SV_DispatchThreadID)
         }
     }
 
-    if(!hitHorizon) {
-        accumColor += (1.0 - accumAlpha) * sampleSky(dir);
+    if (!hitHorizon) {
+        accumColor += (1.0 - accumAlpha) * samplePanorama(dir);
     }
 
     accumColor = accumColor / (1.0 + accumColor);

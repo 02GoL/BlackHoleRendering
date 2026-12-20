@@ -1,4 +1,6 @@
 #pragma once
+#define STB_IMAGE_IMPLEMENTATION
+#include "../utils/stb_image.h"
 #include "..\utils\vulkan-headers.h"
 #include "..\utils\types.h"
 #include "vulk-window.h"
@@ -61,6 +63,7 @@ class VulkEngine {
 
         void run() {               
             initCamera();
+            initSkybox();
             initGeodesic();
 
             initGeodesicPipeline();
@@ -93,9 +96,10 @@ class VulkEngine {
                 
                 {
                     vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, geodesicPipeline_.pipeline);
-                    std::array<VkDescriptorSet, 2> geodesicSets{
+                    std::array<VkDescriptorSet, 3> geodesicSets{
                         camDescriptor_[frameIndex_].descriptorSet,       // set 0: camera
-                        geodesicDescriptors_[frameIndex_].descriptorSet // set 1: output image
+                        geodesicDescriptors_[frameIndex_].descriptorSet, // set 1: output image
+                        skyboxDescriptor_.descriptorSet
                     };
                     vkCmdBindDescriptorSets(cmdBuf, VK_PIPELINE_BIND_POINT_COMPUTE, 
                         geodesicPipeline_.pipelineLayout, 0, static_cast<uint32_t>(geodesicSets.size()), 
@@ -331,6 +335,8 @@ class VulkEngine {
                 }
             }
             vkDeviceWaitIdle(ctx_.device);
+            vulkResourceAllocator_->destroyTexture(skyboxTexture_);
+            vulkDescriptorBuilder_->destroy(skyboxDescriptor_);
             {
                 vulkComputePipe_->destroy(geodesicPipeline_);
                 vulkGraphicsPipe_->destroyPipeline(geodesicRenderPipeline_);
@@ -381,6 +387,9 @@ class VulkEngine {
         VulkPipelineState geodesicRenderPipeline_;
         std::vector<VulkDescriptor> geodesicRenderDescriptors_;
 
+        VulkTexture skyboxTexture_;
+        VulkDescriptor skyboxDescriptor_;
+
         VulkBuffer vBuffer_;
         std::vector<VulkBuffer> sBuffer_;
 
@@ -417,6 +426,48 @@ class VulkEngine {
 
                 vulkDescriptorBuilder_->clearDescriptor();
             }      
+        }
+
+        void initSkybox() {
+            int width, height, channels;
+
+            stbi_uc* pixels = stbi_load("assets/bgedit.jpg", &width, &height, &channels,STBI_rgb_alpha);
+            if(!pixels) {
+                throw std::runtime_error("Failed to load skybox image");
+            }
+
+            VkDeviceSize bytes = width * height * 4;
+
+            VulkBuffer skyboxBuffer_ = vulkResourceAllocator_->createBuffer(static_cast<uint32_t>(bytes), 
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU);
+            skyboxBuffer_.bindData(pixels, bytes);
+            stbi_image_free(pixels);
+
+            skyboxTexture_ = vulkResourceAllocator_->createTextrue(width, height, 
+                VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+
+            skyboxTexture_.sampler = vulkResourceAllocator_->createSampler(VK_FILTER_LINEAR, 
+                VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_MIPMAP_MODE_LINEAR, 0.0f);
+            
+            vulkDescriptorBuilder_->addBinding(0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 
+                VK_SHADER_STAGE_COMPUTE_BIT);
+            vulkDescriptorBuilder_->addBinding(1, VK_DESCRIPTOR_TYPE_SAMPLER, 
+                VK_SHADER_STAGE_COMPUTE_BIT);
+            skyboxDescriptor_ = vulkDescriptorBuilder_->build();
+
+            vulkDescriptorBuilder_->writeImage(skyboxDescriptor_, 0, skyboxTexture_.vulkImage.imageView, 
+                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+            vulkDescriptorBuilder_->writeSampler(skyboxDescriptor_, 1, skyboxTexture_.sampler);
+            vulkDescriptorBuilder_->clearDescriptor();    
+                
+            VkCommandBuffer immCmdBuf = vulkStagingUploader_->beginSingleTimeCommand(
+                vulkCommandBuffer_->aquireImmCommandPool(), nullptr, ctx_.device);
+            vulkStagingUploader_->transitionImageLayout(immCmdBuf, skyboxTexture_.vulkImage.image, 
+                skyboxTexture_.vulkImage.imageLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vulkStagingUploader_->transitionBufferToImage(immCmdBuf, skyboxBuffer_, skyboxTexture_.vulkImage);
+            vulkStagingUploader_->endSingleTimeCommand(vulkCommandBuffer_->aquireImmCommandPool(), immCmdBuf);
+            vulkResourceAllocator_->destroyBuffer(skyboxBuffer_);
         }
 
         void initGeodesic() {
@@ -461,7 +512,8 @@ class VulkEngine {
             vulkComputePipe_->addPushConstant(sizeof(ComputeGeodesicPC));
             vulkComputePipe_->addDescriptorSet({ 
                 camDescriptor_[0].descriptorSetLayout,
-                geodesicDescriptors_[0].descriptorSetLayout
+                geodesicDescriptors_[0].descriptorSetLayout,
+                skyboxDescriptor_.descriptorSetLayout
              });
             
             geodesicPipeline_ = vulkComputePipe_->build();

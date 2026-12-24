@@ -3,8 +3,8 @@
 #include <vector>
 #include <glm/glm.hpp>
 
-constexpr uint32_t MAXFRAMESINFLIGHT_ = 2;
-constexpr uint32_t MAXCOLORFORMATSATTACHMENTS = 1;
+static constexpr uint32_t MAXFRAMESINFLIGHT_ = 2;
+static constexpr uint32_t MAXCOLORFORMATSATTACHMENTS = 1;
 
 struct QueueFamilyIndices {
     const static uint32_t INVALID = 0xFFFFFFFF;

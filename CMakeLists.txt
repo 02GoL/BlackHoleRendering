@@ -20,9 +20,30 @@ add_subdirectory(libs/glfw)
 add_subdirectory(libs/glm)
 add_subdirectory(libs/volk)
 
+set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/imgui)
+add_library(imgui STATIC
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp
+)
+
+target_include_directories(imgui PUBLIC
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
+)
+
+target_link_libraries(imgui PUBLIC
+    Vulkan::Vulkan
+    glfw
+)
+
+set(VMA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/imgui)
 add_library(VMA INTERFACE)
 target_include_directories(VMA INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/lib/VulkanMemoryAllocator/include
+    ${VMA_DIR}/lib/VulkanMemoryAllocator/include
 )
 
 find_library(Slang_LIBRARY NAMES slang slang-compiler HINTS "$ENV{VULKAN_SDK}/lib" REQUIRED)
@@ -50,6 +71,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     glm::glm
     VMA
     ${Slang_LIBRARY}
+    imgui
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE

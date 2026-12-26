@@ -1,6 +1,7 @@
 #pragma once
-#include "..\utils\vulkan-headers.h"
-#include "..\utils\types.h"
+#include "../utils/vulkan-headers.h"
+#include "../utils/types.h"
+#include "../utils/vulk-utils.h"
 #include <vector>
 #include <stdexcept>
 #include <cassert>
@@ -11,59 +12,37 @@ class VulkSwapchain {
         VulkSwapchain(VulkContext& ctx, uint32_t width, uint32_t height);
         ~VulkSwapchain();
 
-        VkResult aquireNextImage(VkSemaphore imageAquiredSemahpore, uint32_t& imageIndex) {
-            return vkAcquireNextImageKHR(ctx_.device, swapchain_, UINT64_MAX, 
-                                         imageAquiredSemahpore, VK_NULL_HANDLE, &imageIndex);
-        }
-
-        VkImage getImage(uint16_t index) { return images_[index].image; }
-        VkImageView getImageView(uint16_t index) { return images_[index].imageView; }
-        VkFormat getImageFormat() { return imageFormat_; }
-        VkSemaphore getAquireSemaphore(uint16_t index) { 
-            return images_[index].renderCompleteSemaphores;
-        }
-       
-        VkImage getDepthImage() { return depthImage_.image; }
-        VkImageView getDepthImageView() { return depthImage_.imageView; }
-        VkFormat getDepthImageFormat() { return depthFormat_; }
-
-        VkSwapchainKHR getSwapChain() { return swapchain_; }
+        VkSwapchainKHR getSwapchain() { return swapchain_; }
+        VkImage getSwapchainImage(uint32_t imageIndex) { return swapchainImages_[imageIndex].image; }
+        VkImageView getSwapchainImageView(uint32_t imageIndex) { return swapchainImages_[imageIndex].imageView; }
+        uint32_t getSwapchainImageCount() { return swapchainImages_.size(); }
+        VkSurfaceFormatKHR getSwapchainFormat() { return swapchainSurfaceFormat_; }
 
     private:
-        struct Image {
+        struct SwapchainImage {
             VkImage image = nullptr;
             VkImageView imageView = nullptr;           
             VkSemaphore renderCompleteSemaphores = nullptr;
         };
 
-        struct DepthImage {
-            VkImage image = nullptr;
-            VkImageView imageView = nullptr;        
-            VkFormat depthFormat = VK_FORMAT_UNDEFINED;
-            VmaAllocation vmaAllocation;
-        };
-
-        uint32_t MAXSWAPCHAINIMAGES = 16;
+        uint32_t imageCount = 0;
         uint32_t width_ = 0;
         uint32_t height_ = 0;
 
         VulkContext& ctx_;
         VkSwapchainKHR swapchain_ = nullptr;
+        VkSurfaceFormatKHR swapchainSurfaceFormat_ = {};
 
-        std::vector<Image> images_;
-        DepthImage depthImage_;
-
-        VkFormat imageFormat_ = { VK_FORMAT_B8G8R8A8_SRGB };
-        VkFormat depthFormat_ = { VK_FORMAT_UNDEFINED };
-
+        std::vector<SwapchainImage> swapchainImages_;
 
         void createSwapchain();
         void createImages();
-        void createDepthImage();
 
         void destroySwapChain();
         void destroyImages();
-        void destroyDepthImage();
 
+        VkPresentModeKHR choosePresentMode(std::vector<VkPresentModeKHR>& presentModes);
+        uint32_t chooseImageCount(VkSurfaceCapabilitiesKHR& capabilities);
+        VkSurfaceFormatKHR chooseSwapSurfaceFormat(std::vector<VkSurfaceFormatKHR>& availableFormats);
 
 };

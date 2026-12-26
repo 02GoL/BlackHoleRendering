@@ -5,12 +5,6 @@
 #include <unordered_map>
 #include <vector>
 
-struct VulkDescriptor {
-    VkDescriptorPool descriptorPool = nullptr;
-    VkDescriptorSetLayout descriptorSetLayout = nullptr;
-    VkDescriptorSet descriptorSet = nullptr;
-};
-
 class VulkDescriptorBuilder {
     public:
         VulkDescriptorBuilder(VkDevice device);

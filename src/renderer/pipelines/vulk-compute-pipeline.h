@@ -3,7 +3,6 @@
 #include "..\..\utils\vulkan-headers.h"
 #include "..\..\utils\vulk-utils.h"
 #include "..\..\utils\types.h"
-#include "..\vulk-buffer.h"
 #include <stdexcept>
 
 class VulkComputePipeline {

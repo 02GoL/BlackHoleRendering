@@ -3,20 +3,28 @@
 #include <vector>
 #include <glm/glm.hpp>
 
-static constexpr uint32_t MAXFRAMESINFLIGHT_ = 2;
-static constexpr uint32_t MAXCOLORFORMATSATTACHMENTS = 1;
+constexpr uint32_t MAXFRAMESINFLIGHT_ = 2;
+constexpr uint32_t MAXCOLORFORMATSATTACHMENTS = 1;
+
+
+struct SwapchainSupportDetails {
+    VkSurfaceCapabilitiesKHR capabilities;
+    std::vector<VkSurfaceFormatKHR> surfaceFormats;
+    std::vector<VkPresentModeKHR> presentModes;
+};
+
+struct VulkDeviceInfo {
+    VkPhysicalDevice physicalDevice = nullptr;
+    VkPhysicalDeviceProperties2 devProperties;
+    std::vector<VkQueueFamilyProperties2> queueFamilyProps;
+	std::vector<VkBool32> queueSupportsPresent;
+    SwapchainSupportDetails swapchainDetails;
+    VkFormat depthFormat = VK_FORMAT_UNDEFINED; // remove or setup later
+};
 
 struct QueueFamilyIndices {
-    const static uint32_t INVALID = 0xFFFFFFFF;
-    uint32_t graphicsFamily = INVALID;
-    uint32_t presentFamily = INVALID;
-
+    uint32_t graphicsFamily = 0;
     VkQueue graphicsQueue = VK_NULL_HANDLE;
-    VkQueue presentQueue = VK_NULL_HANDLE;
-
-    bool isComplete() {
-        return graphicsFamily != INVALID && presentFamily != INVALID;
-    }
 };
 
 struct VulkContext {
@@ -24,7 +32,7 @@ struct VulkContext {
     VkDebugUtilsMessengerEXT debugMessenger = nullptr;
     VkSurfaceKHR surface = nullptr;
 
-    VkPhysicalDevice physicalDevice = nullptr;
+    VulkDeviceInfo physicalDeviceInfo;
     VkDevice device = nullptr;
 
     QueueFamilyIndices queueIndices;
@@ -32,21 +40,44 @@ struct VulkContext {
     VmaAllocator vmaAllocator = nullptr;
 };
 
-struct SwapChainSupportDetails {
-    VkSurfaceCapabilitiesKHR capabilities;
-    std::vector<VkSurfaceFormatKHR> formats;
-    std::vector<VkPresentModeKHR> presentModes;
+struct VulkImage {
+    VkImage image = nullptr;
+    VkImageView imageView = nullptr;
+    VkExtent3D extent = { 0, 0, 0 };
+    VmaAllocation vmaAllocation = nullptr;
+    
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    VkImageLayout imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    uint32_t mipLevels = 1;
+    uint32_t arrayLayers = 1;
+    VkImageViewType imageViewType = VK_IMAGE_VIEW_TYPE_2D;
 };
 
+struct VulkTexture {
+    VulkImage vulkImage;
+    VkSampler sampler = nullptr;
 
-// struct VulkTexture {
-//     VkImage image = nullptr;
-// 	VkImageView imageView = nullptr;
-// 	VmaAllocation vmaAllocation = nullptr;
-// 	VkSampler sampler = nullptr;
-//     VkFormat imageFormat = VK_FORMAT_UNDEFINED;
-//     VkExtent2D extent = { 0, 0 };
-// };
+    VkDescriptorImageInfo descriptorInfo;
+
+    VkImageUsageFlags usageFlags = 0;
+};
+
+struct VulkBuffer {
+    VkBuffer buffer = nullptr;
+    VmaAllocation allocation = nullptr;
+    VmaAllocationInfo allocationInfo;
+    VkDescriptorBufferInfo descriptor;
+    VkDeviceAddress deviceAddress = 0;
+    VkDeviceSize size = 0;
+    VkBufferUsageFlags usageFlags = 0;
+
+    // void bindData(void* data, VkDeviceSize size, VkDeviceSize offset=0) {
+    //     if(!data) { return; }
+    //     memcpy(((char*)allocationInfo.pMappedData) + offset, data, size);
+    // }
+};
+
 
 struct Vertex {
     glm::vec3 position;

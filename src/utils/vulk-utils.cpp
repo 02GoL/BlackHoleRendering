@@ -191,6 +191,7 @@ namespace VulkResourceUtils {
 		newVulkImage.format = format;
 		newVulkImage.mipLevels = mipLevels;
 		newVulkImage.arrayLayers = arrayLayers;
+		newVulkImage.imageViewType = viewType;
 
 		VkImageCreateInfo imageInfo {
 			.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -272,7 +273,7 @@ namespace VulkResourceUtils {
 			VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_MIPMAP_MODE_LINEAR, 0.0f);
 		newVulkTexture.descriptorInfo.imageView = newVulkTexture.vulkImage.imageView;
 		newVulkTexture.descriptorInfo.imageLayout = newVulkTexture.vulkImage.imageLayout; 
-		newVulkTexture.descriptorInfo.sampler = nullptr;
+		newVulkTexture.descriptorInfo.sampler = newVulkTexture.sampler;
 
 		return newVulkTexture;
 	}
@@ -347,4 +348,9 @@ namespace VulkResourceUtils {
 		vmaDestroyBuffer(vmaAllocator, vulkBuffer.buffer, vulkBuffer.allocation);
     	vulkBuffer = {};
 	}
+
+	void bindData(VulkBuffer& vulkBuffer, void* data, VkDeviceSize size, VkDeviceSize offset) {
+        if(!data) { return; }
+        memcpy(((char*)vulkBuffer.allocationInfo.pMappedData) + offset, data, size);
+    }
 };

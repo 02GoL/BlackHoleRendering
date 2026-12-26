@@ -1,7 +1,7 @@
 #include "./vulk-renderer.h"
 
 VulkRenderer::VulkRenderer(VulkContext& ctx, GLFWwindow* window) : ctx_(ctx), window_(window) {
-    glfwGetWindowSize(window_, &width_, &height_);
+    glfwGetFramebufferSize(window_, &width_, &height_);
     createInstance();
     createDebug();
     createSurface();
@@ -25,8 +25,8 @@ VulkRenderer::~VulkRenderer() {
 }
 
 void VulkRenderer::transitionImageLayout(
+    VulkImage& vulkImage,
     VkCommandBuffer commandBuffer,
-    VkImage image, 
     VkImageLayout oldLayout,
     VkImageLayout newLayout,
     VkPipelineStageFlags2 srcStageMask,
@@ -35,22 +35,23 @@ void VulkRenderer::transitionImageLayout(
 ) {
     VulkCommandUtils::beginCommandBuffer(commandBuffer, 
         VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
-    VulkCommandUtils::submitMemoryBarrier(commandBuffer, image, 
+    VulkCommandUtils::submitMemoryBarrier(commandBuffer, vulkImage.image, 
         oldLayout, newLayout, srcStageMask, dstStageMask, aspectMask);
-    vkEndCommandBuffer(commandBuffer);
+    VulkCommandUtils::endCommandBuffer(commandBuffer);
     submitSync(commandBuffer);
-    vkQueueWaitIdle(ctx_.queueIndices.graphicsQueue);
+    waitIdle();
+    vulkImage.imageLayout = newLayout;
 }
 
 void VulkRenderer::copyBufferToImage(
     VulkBuffer& vulkBuffer, 
     VulkImage& vulkImage,
     VkCommandBuffer commandBuffer,
-    VkFormat format, 
     VkImageLayout oldLayout, 
     VkImageLayout newLayout, 
-    int layerCount, 
-    uint32_t mipLevels
+    VkPipelineStageFlags2 srcStageMask,
+    VkPipelineStageFlags2 dstStageMask,
+    VkImageAspectFlags aspectMask   
 ) {
     VkBufferImageCopy copy {};
     copy.imageSubresource = {
@@ -62,14 +63,19 @@ void VulkRenderer::copyBufferToImage(
         static_cast<uint32_t>(vulkImage.extent.height),
         1
     };
+
+    VulkCommandUtils::beginCommandBuffer(commandBuffer, 
+        VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
     vkCmdCopyBufferToImage(commandBuffer, vulkBuffer.buffer, vulkImage.image, 
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    VulkCommandUtils::submitMemoryBarrier(commandBuffer, vulkImage.image, 
+        oldLayout, newLayout, srcStageMask, dstStageMask, aspectMask);
+    VulkCommandUtils::endCommandBuffer(commandBuffer);
 
-    vkEndCommandBuffer(commandBuffer);
     submitSync(commandBuffer);
-    vkQueueWaitIdle(ctx_.queueIndices.graphicsQueue);
+    waitIdle();
 
-    vulkImage.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vulkImage.imageLayout = newLayout;
 }
 
 uint32_t VulkRenderer::aquireNextImage() {
@@ -79,14 +85,13 @@ uint32_t VulkRenderer::aquireNextImage() {
     uint32_t imageAquireIndex_ = 0;
     VkResult res = vkAcquireNextImageKHR(ctx_.device, vulkSwapchain_->getSwapchain(), 
         UINT64_MAX, imageAvailableSemaphores_[frameIndex_], VK_NULL_HANDLE, &imageAquireIndex_);
-    chk(res, "vkAcquireNextImageKHR");
 
     if(res < VK_SUCCESS) {
         if(res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR ) {
             recreateSwapchain();
             return UINT32_MAX;
         }
-        throw std::runtime_error("failed to acquire swapchain image");
+        chk(res, "vkAcquireNextImageKHR");
     }
 
     VkFence imageFence = imagesInFlight_[imageAquireIndex_];
@@ -195,7 +200,7 @@ void VulkRenderer::submitSync(VkCommandBuffer commandBuffer) {
     };
 
     VkResult res = vkQueueSubmit2(ctx_.queueIndices.graphicsQueue, 
-        1, &submitInfo, inFlightFences_[frameIndex_]);
+        1, &submitInfo, nullptr);
     chk(res, "vkQueueSubmit2");
     vkQueueWaitIdle(ctx_.queueIndices.graphicsQueue);
 }
@@ -211,7 +216,13 @@ void VulkRenderer::present(uint32_t imageIndex) {
         .pImageIndices = &imageIndex
     };
     VkResult res = vkQueuePresentKHR(ctx_.queueIndices.graphicsQueue, &presentInfo);
-    chk(res, "vkQueuePresentKHR");
+    if(res < VK_SUCCESS) {
+        if(res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR ) {
+            recreateSwapchain();
+            return;
+        }
+        chk(res, "vkQueuePresentKHR");
+    }
 
     frameIndex_ = (frameIndex_ + 1) % swapchainImageCount_;
 }
@@ -371,6 +382,7 @@ void VulkRenderer::recreateSwapchain() {
 
     width_ = width;
     height_ = height;
+    frameIndex_ = 0;
 
     waitIdle();
     if(depthEnabled) { destroyDepthImage(); }

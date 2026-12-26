@@ -8,10 +8,6 @@
 #include "./vulk-device.h"
 #include "./vulk-swapchain.h"
 #include "./vulk-shaders.h"
-#include "./vulk-descriptor-allocator.h"
-#include "./pipelines/vulk-graphics-pipeline.h"
-#include "./pipelines/vulk-compute-pipeline.h"
-#include "./vulk-descriptor-allocator.h"
 
 #include <thread>
 #include <iostream>
@@ -34,8 +30,8 @@ class VulkRenderer {
         ~VulkRenderer();
 
         void transitionImageLayout(
+            VulkImage& vulkImage,
             VkCommandBuffer commandBuffer,
-            VkImage image, 
             VkImageLayout oldLayout,
             VkImageLayout newLayout,
             VkPipelineStageFlags2 srcStageMask,
@@ -47,11 +43,11 @@ class VulkRenderer {
             VulkBuffer& vulkBuffer, 
             VulkImage& vulkImage,
             VkCommandBuffer commandBuffer,
-            VkFormat format, 
             VkImageLayout oldLayout, 
             VkImageLayout newLayout, 
-            int layerCount, 
-            uint32_t mipLevels
+            VkPipelineStageFlags2 srcStageMask,
+            VkPipelineStageFlags2 dstStageMask,
+            VkImageAspectFlags aspectMask   
         );
 
         uint32_t aquireNextImage();
@@ -75,6 +71,8 @@ class VulkRenderer {
         void waitIdle();
 
         VkImage getDepthImage(uint32_t imageIndex) { return depthImages_[imageIndex].image; }
+        
+        VkFormat getDepthImageFormat() { return depthImages_.front().format; }
 
         VkImage getSwapchainImage(uint32_t imageIndex) { return vulkSwapchain_->getSwapchainImage(imageIndex); }
 

@@ -78,6 +78,17 @@ struct VulkBuffer {
     // }
 };
 
+struct VulkDescriptor {
+    VkDescriptorPool descriptorPool = nullptr;
+    VkDescriptorSetLayout descriptorSetLayout = nullptr;
+    VkDescriptorSet descriptorSet = nullptr;
+};
+
+struct VulkPipelineState {
+    VkPipeline pipeline = nullptr;
+    VkPipelineLayout pipelineLayout = nullptr;
+};
+
 
 struct Vertex {
     glm::vec3 position;
@@ -134,33 +145,4 @@ struct CameraUBO {
 struct CameraPushConstants {
     glm::mat4 viewProj; // Combined Projection * View
     glm::mat4 model;
-};
-
-struct RenderPipeDesc {
-    VkShaderModule smShader = nullptr;
-
-    const char* entryPointVert = "vertexMain";
-    const char* entryPointTesc = "main";
-    const char* entryPointTese = "main";
-    const char* entryPointGeom = "main";
-    const char* entryPointTask = "main";
-    const char* entryPointMesh = "main";
-    const char* entryPointFrag = "fragmentMain";
-
-    uint32_t numColorAttachmentFormat = 0;
-    VkFormat colorAttachmentFormat[MAXCOLORFORMATSATTACHMENTS] = {};
-    VkFormat depthAttachmentFormat = VK_FORMAT_UNDEFINED;
-    VkFormat stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
-};
-
-struct RenderPipelineState {
-    RenderPipeDesc desc;
-
-    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-};
-
-struct VulkPipelineState {
-    VkPipeline pipeline = nullptr;
-    VkPipelineLayout pipelineLayout = nullptr;
 };

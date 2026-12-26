@@ -11,6 +11,6 @@ namespace {
 
 void initSlang();
 
-inline VkShaderModule createShaderModule(VkDevice device, const std::string& name, const std::string& filePath);
+VkShaderModule createShaderModule(VkDevice device, const std::string& name, const std::string& filePath);
 
-inline void destroyShaderModule(VkDevice device, VkShaderModule module);
+void destroyShaderModule(VkDevice device, VkShaderModule module);

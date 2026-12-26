@@ -80,5 +80,8 @@ namespace VulkResourceUtils {
 
 	void destroyVulkImage(VulkImage& vulkImage, VkDevice device, VmaAllocator vmaAllocator);
 
-	void destroyVulkBuffer(VulkBuffer& buffer, VmaAllocator vmaAllocator);
+	void destroyVulkBuffer(VulkBuffer& vulkBuffer, VmaAllocator vmaAllocator);
+
+	void bindData(VulkBuffer& vulkBuffer, void* data, VkDeviceSize size, VkDeviceSize offset=0);
+
 };

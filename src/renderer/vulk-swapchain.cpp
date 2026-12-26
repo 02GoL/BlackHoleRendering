@@ -197,11 +197,16 @@ VkPresentModeKHR VulkSwapchain::choosePresentMode(std::vector<VkPresentModeKHR>&
 }
 
 uint32_t VulkSwapchain::chooseImageCount(VkSurfaceCapabilitiesKHR& capabilities) {
-    uint32_t imageCount = capabilities.minImageCount + 1;
-    if (capabilities.maxImageCount > 0 && imageCount > capabilities.maxImageCount) {
-        imageCount = capabilities.maxImageCount;
+    if(capabilities.minImageCount > MAXFRAMESINFLIGHT_) {
+        throw std::runtime_error(
+            "Surface requires more swapchain images than the fixed count");
     }
-    return imageCount;
+    if(capabilities.maxImageCount > 0 && MAXFRAMESINFLIGHT_ > capabilities.maxImageCount) {
+        throw std::runtime_error(
+            "Surface does not support the fixed swapchain image count");
+    }
+
+    return MAXFRAMESINFLIGHT_;
 }
 
 VkSurfaceFormatKHR VulkSwapchain::chooseSwapSurfaceFormat(std::vector<VkSurfaceFormatKHR>& availableFormats) {

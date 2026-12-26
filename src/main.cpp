@@ -1,9 +1,9 @@
 #define VOLK_IMPLEMENTATION
 #define VMA_IMPLEMENTATION
-#include "core/vulk-engine.h"
+#include "core/vulk-app.h"
 
 int main() {
-    VulkEngine engine;
+    VulkApp engine;
     engine.run();
     return 0;
 }

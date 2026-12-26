@@ -49,15 +49,18 @@ target_include_directories(VMA INTERFACE
 find_library(Slang_LIBRARY NAMES slang slang-compiler HINTS "$ENV{VULKAN_SDK}/lib" REQUIRED)
 
 add_executable(${PROJECT_NAME}
-    src/main.cpp
-    src/utils/vulk-utils.cpp
-    src/renderer/vulk-swapchain.cpp
-    src/renderer/vulk-staging-uploader.cpp
-    src/renderer/vulk-resource-allocator.cpp
-    src/renderer/vulk-descriptor-allocator.cpp
-    src/renderer/vulk-command-buffer.cpp
-    src/core/vulk-window.cpp
     src/core/vulk-debug.cpp
+    src/core/vulk-window.cpp
+
+    src/renderer/vulk-command-handler.cpp
+    src/renderer/vulk-descriptor-allocator.cpp
+    src/renderer/vulk-device.cpp
+    src/renderer/vulk-renderer.cpp
+    src/renderer/vulk-shaders.cpp
+    src/renderer/vulk-swapchain.cpp
+
+    src/utils/vulk-utils.cpp
+    src/main.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

@@ -10,12 +10,6 @@ VulkRenderer::VulkRenderer(VulkContext& ctx, GLFWwindow* window) : ctx_(ctx), wi
     createSwapchain();
     if(depthEnabled) { createDepthImage(); }
     createQueue();
-
-    std::cout << "instance=" << ctx_.instance
-                << " physicaldevice=" << ctx_.physicalDeviceInfo.physicalDevice
-                << " device=" << ctx_.device
-                << " graphicsfamily=" << ctx_.queueIndices.graphicsFamily
-                << " queue=" << ctx_.queueIndices.graphicsQueue << "\n";
 }
 
 VulkRenderer::~VulkRenderer() {
@@ -238,6 +232,54 @@ void VulkRenderer::waitIdle() {
     vkDeviceWaitIdle(ctx_.device);
 }
 
+SystemResources VulkRenderer::getSystemResources() {
+    vmaSetCurrentFrameIndex(ctx_.vmaAllocator, frameIndex_);
+
+    const VkPhysicalDeviceMemoryProperties* props = nullptr;
+    vmaGetMemoryProperties(ctx_.vmaAllocator, &props);
+
+    VmaTotalStatistics stats{};
+    vmaCalculateStatistics(ctx_.vmaAllocator, &stats);
+
+    SystemResources systemResources{};
+    constexpr uint64_t MiB = 1024 * 1024;
+    uint64_t deviceLocalAllocationBytes = 0;
+    uint64_t deviceLocalHeapBytes = 0;
+
+    for (uint32_t i = 0; i < props->memoryHeapCount; ++i) {
+        if (props->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            deviceLocalAllocationBytes +=
+                stats.memoryHeap[i].statistics.allocationBytes;
+            deviceLocalHeapBytes += props->memoryHeaps[i].size;
+        }
+    }
+
+    systemResources.vram =
+        static_cast<uint32_t>(deviceLocalAllocationBytes / MiB);
+    systemResources.vramTotal =
+        static_cast<uint32_t>(deviceLocalHeapBytes / MiB);
+
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof(pmc);
+
+    if (GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),
+            sizeof(pmc))) {
+        systemResources.ram =
+            static_cast<uint32_t>(pmc.PrivateUsage / MiB);
+    }
+
+    MEMORYSTATUSEX mem{};
+    mem.dwLength = sizeof(mem);
+    if (GlobalMemoryStatusEx(&mem)) {
+        systemResources.ramTotal =
+            static_cast<uint32_t>(mem.ullTotalPhys / MiB);
+    }
+
+    return systemResources;
+}
+
 void VulkRenderer::createInstance() {
     VkResult res = volkInitialize();
     chk(res, "volkInitialize");
@@ -353,7 +395,7 @@ void VulkRenderer::createDevice() {
 
 void VulkRenderer::createVMA() {
     VmaAllocatorCreateInfo vmaAllocInfo {
-        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT | VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT,
         .physicalDevice = ctx_.physicalDeviceInfo.physicalDevice,
         .device = ctx_.device,
         .instance = ctx_.instance,

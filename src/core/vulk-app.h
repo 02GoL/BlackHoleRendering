@@ -2,8 +2,8 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "../utils/stb_image.h"
-#include "..\utils\vulkan-headers.h"
-#include "..\utils\types.h"
+#include "../utils/vulkan-headers.h"
+#include "../utils/types.h"
 #include "vulk-window.h"
 
 #include "./vulk-camera.h"
@@ -13,6 +13,10 @@
 #include "../renderer/pipelines/vulk-compute-pipeline.h"
 #include "../renderer/vulk-descriptor-allocator.h"
 #include "../renderer/vulk-descriptor-allocator.h"
+
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_vulkan.h"
 
 #include <thread>
 #include <iostream>
@@ -31,6 +35,7 @@ class VulkApp {
                 createCommandHandler();
                 createPipelineBuilder();
                 createDescriptorBuilder();
+                
             } catch(const std::exception& e) {
                 std::cerr << e.what() << std::endl;
             }
@@ -46,30 +51,37 @@ class VulkApp {
         }
 
         void init() {
-            initCamera();
             setInputHandles();
-            initSkybox();
-            initGeodesic();
-            initGeodesicPipeline();
+            initGUI();
+            initCamera();
+            // initSkybox();
+            // initGeodesic();
+            // initGeodesicPipeline();
         }
 
         void destroy() {
             vkDeviceWaitIdle(ctx_.device);
-            VulkResourceUtils::destroyVulkTexture(skyboxTexture_, ctx_.device, ctx_.vmaAllocator);
-            vulkDescriptorBuilder_->destroy(skyboxDescriptor_);
-            {
-                vulkComputePipe_->destroy(geodesicPipeline_);
-                vulkGraphicsPipe_->destroyPipeline(geodesicRenderPipeline_);
-                for(VulkTexture texture : geodesicTextures_) {
-                    VulkResourceUtils::destroyVulkTexture(texture, ctx_.device, ctx_.vmaAllocator);
-                }
-                for(VulkDescriptor descriptor : geodesicDescriptors_) {
-                    vulkDescriptorBuilder_->destroy(descriptor);
-                }
-                for(VulkDescriptor descriptor : geodesicRenderDescriptors_) {
-                    vulkDescriptorBuilder_->destroy(descriptor);
-                }
-            }
+
+            ImGui_ImplVulkan_Shutdown();
+            ImGui_ImplGlfw_Shutdown();
+            ImGui::DestroyContext();
+            vkDestroyDescriptorPool(ctx_.device, pool, nullptr);
+
+            // VulkResourceUtils::destroyVulkTexture(skyboxTexture_, ctx_.device, ctx_.vmaAllocator);
+            // vulkDescriptorBuilder_->destroy(skyboxDescriptor_);
+            // {
+            //     vulkComputePipe_->destroy(geodesicPipeline_);
+            //     vulkGraphicsPipe_->destroyPipeline(geodesicRenderPipeline_);
+            //     for(VulkTexture texture : geodesicTextures_) {
+            //         VulkResourceUtils::destroyVulkTexture(texture, ctx_.device, ctx_.vmaAllocator);
+            //     }
+            //     for(VulkDescriptor descriptor : geodesicDescriptors_) {
+            //         vulkDescriptorBuilder_->destroy(descriptor);
+            //     }
+            //     for(VulkDescriptor descriptor : geodesicRenderDescriptors_) {
+            //         vulkDescriptorBuilder_->destroy(descriptor);
+            //     }
+            // }
             {
                 for(VulkBuffer buffer : camBuffer_) {
                     VulkResourceUtils::destroyVulkBuffer(buffer, ctx_.vmaAllocator);
@@ -82,29 +94,17 @@ class VulkApp {
 
         void run() {
             init();
-
             double lastTime = glfwGetTime();
             while(!vulkWindow_->shouldClose()) {
+                glfwPollEvents();
                 float currentTime = (float)glfwGetTime();
                 float deltaTime = static_cast<float>(currentTime - lastTime);
-                renderScene(deltaTime);
+
+                buildGUI();
+                drawFrame(deltaTime);
                 lastTime = currentTime;
-                glfwPollEvents();
             }
-
             destroy();
-        }
-
-        // issue with resizing related to the images
-        void renderScene(float deltaTime) {
-            imageIndex_ = vulkRenderer_->aquireNextImage();
-            frameIndex_ = vulkRenderer_->aquireNextFrame();
-            if(imageIndex_ == UINT32_MAX) { return; }
-            
-            std::vector<VulkCommand>& commandBuffer = vulkCommandHandler_->getVulkCommands();
-            recordCommandBuffer(commandBuffer[frameIndex_].commandBuffer[0], deltaTime);
-            vulkRenderer_->submitAsync(commandBuffer[frameIndex_].commandBuffer[0], imageIndex_);
-            vulkRenderer_->present(imageIndex_);            
         }
 
     private:
@@ -129,6 +129,10 @@ class VulkApp {
         double lastMouseX = 0.0;
         double lastMouseY = 0.0;
 
+        bool showDemoWindow_ = false;
+        VkDescriptorPool pool;
+        VkPipelineCache pipelineCache = nullptr;
+        
         VulkPipelineState geodesicPipeline_;
         std::vector<VulkTexture> geodesicTextures_;
         std::vector<VulkDescriptor> geodesicDescriptors_;
@@ -139,50 +143,74 @@ class VulkApp {
         VulkTexture skyboxTexture_;
         VulkDescriptor skyboxDescriptor_;
 
+        void buildGUI() {
+            ImGui_ImplVulkan_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGuiIO& io = ImGui::GetIO();
+            ImGui::NewFrame();
+            
+            ImGui::Begin("Hello, world!");   
+            if(showDemoWindow_) { ImGui::ShowDemoWindow(&showDemoWindow_); }
+            ImGui::Text("FPS: %.1f (%.3f ms/frame)", io.Framerate, 1000.0f / io.Framerate);
+
+            ImGui::End();
+            ImGui::Render();
+        }
+
+        // issue with resizing related to the images
+        void drawFrame(float deltaTime) {
+            imageIndex_ = vulkRenderer_->aquireNextImage();
+            frameIndex_ = vulkRenderer_->aquireNextFrame();
+            if(imageIndex_ == UINT32_MAX) { return; }
+            
+            std::vector<VulkCommand>& commandBuffer = vulkCommandHandler_->getVulkCommands();
+            recordCommandBuffer(commandBuffer[frameIndex_].commandBuffer[0], deltaTime);
+            vulkRenderer_->submitAsync(commandBuffer[frameIndex_].commandBuffer[0], imageIndex_);
+            vulkRenderer_->present(imageIndex_);            
+        }
+
         void recordCommandBuffer(VkCommandBuffer commandBuffer, float deltaTime) {
             VulkCommandUtils::beginCommandBuffer(
                 commandBuffer, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
             
-            {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, 
-                    geodesicPipeline_.pipeline);
-                std::array<VkDescriptorSet, 3> geodesicSets{
-                    camDescriptor_[frameIndex_].descriptorSet,       // set 0: camera
-                    geodesicDescriptors_[frameIndex_].descriptorSet, // set 1: output image
-                    skyboxDescriptor_.descriptorSet
-                };
-                vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, 
-                    geodesicPipeline_.pipelineLayout, 0, static_cast<uint32_t>(geodesicSets.size()), 
-                    geodesicSets.data(), 0, nullptr);
+            // {
+            //     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, 
+            //         geodesicPipeline_.pipeline);
+            //     std::array<VkDescriptorSet, 3> geodesicSets{
+            //         camDescriptor_[frameIndex_].descriptorSet,       // set 0: camera
+            //         geodesicDescriptors_[frameIndex_].descriptorSet, // set 1: output image
+            //         skyboxDescriptor_.descriptorSet
+            //     };
+            //     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, 
+            //         geodesicPipeline_.pipelineLayout, 0, static_cast<uint32_t>(geodesicSets.size()), 
+            //         geodesicSets.data(), 0, nullptr);
 
-                ComputeGeodesicPC computePush {
-                    .resolution = glm::vec2(width_, height_),
-                    .deltaTime = deltaTime,
-                };
-                vkCmdPushConstants(commandBuffer, geodesicPipeline_.pipelineLayout, 
-                    VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ComputeGeodesicPC), &computePush);
+            //     ComputeGeodesicPC computePush {
+            //         .resolution = glm::vec2(width_, height_),
+            //         .deltaTime = deltaTime,
+            //     };
+            //     vkCmdPushConstants(commandBuffer, geodesicPipeline_.pipelineLayout, 
+            //         VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ComputeGeodesicPC), &computePush);
                 
-                VulkCommandUtils::submitMemoryBarrier(commandBuffer, 
-                    geodesicTextures_[frameIndex_].vulkImage.image, 
-                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
+            //     VulkCommandUtils::submitMemoryBarrier(commandBuffer, 
+            //         geodesicTextures_[frameIndex_].vulkImage.image, 
+            //         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 
+            //         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 
+            //         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            //         VK_IMAGE_ASPECT_COLOR_BIT);
                     
-                const uint32_t groupCountX = (static_cast<uint32_t>(width_) + 15) / 16;
-                const uint32_t groupCountY = (static_cast<uint32_t>(height_) + 15) / 16;
-                vkCmdDispatch(commandBuffer, groupCountX, groupCountY, 1);
+            //     const uint32_t groupCountX = (static_cast<uint32_t>(width_) + 15) / 16;
+            //     const uint32_t groupCountY = (static_cast<uint32_t>(height_) + 15) / 16;
+            //     vkCmdDispatch(commandBuffer, groupCountX, groupCountY, 1);
 
-                VulkCommandUtils::submitMemoryBarrier(commandBuffer, 
-                    geodesicTextures_[frameIndex_].vulkImage.image, 
-                    VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
-            }
+            //     VulkCommandUtils::submitMemoryBarrier(commandBuffer, 
+            //         geodesicTextures_[frameIndex_].vulkImage.image, 
+            //         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 
+            //         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 
+            //         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            //         VK_IMAGE_ASPECT_COLOR_BIT);
+            // }
             
-
-
             VkImage swapchainImage = vulkRenderer_->getSwapchainImage(imageIndex_);
             VulkCommandUtils::submitMemoryBarrier(commandBuffer, swapchainImage, 
                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, 
@@ -215,32 +243,40 @@ class VulkApp {
 
             vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
+            // {
+            //     glm::mat4 view = camera_.getViewMatrix();
+            //     glm::mat4 proj = glm::perspective(glm::radians(45.0f), 
+            //                     static_cast<float>(width_) / static_cast<float>(height_), 
+            //                     0.1f, 100.0f);
+            //     proj[1][1] *= -1.0f;
+
+            //     CameraUBO cameraUBO{
+            //         .model = glm::mat4(1.0f),
+            //         .view = glm::inverse(camera_.getViewMatrix()),
+            //         .proj = glm::inverse(proj),
+            //         .pos = glm::vec4(camera_.getPosition(), 1.0)
+            //     };
+            //     VulkResourceUtils::bindData(camBuffer_[frameIndex_], 
+            //         &cameraUBO, sizeof(cameraUBO));
+
+            //     CameraPushConstants skyboxPush{};
+            //     skyboxPush.viewProj = glm::inverse(proj); 
+            //     skyboxPush.model = glm::inverse(view);
+
+            //     vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,
+            //         geodesicRenderPipeline_.pipeline);
+            //     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, 
+            //         geodesicRenderPipeline_.pipelineLayout, 0, 1, 
+            //         &geodesicRenderDescriptors_[frameIndex_].descriptorSet, 0, nullptr);
+            //     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+            // }
+
             {
-                glm::mat4 view = camera_.getViewMatrix();
-                glm::mat4 proj = glm::perspective(glm::radians(45.0f), 
-                                static_cast<float>(width_) / static_cast<float>(height_), 
-                                0.1f, 100.0f);
-                proj[1][1] *= -1.0f;
-
-                CameraUBO cameraUBO{
-                    .model = glm::mat4(1.0f),
-                    .view = glm::inverse(camera_.getViewMatrix()),
-                    .proj = glm::inverse(proj),
-                    .pos = glm::vec4(camera_.getPosition(), 1.0)
-                };
-                VulkResourceUtils::bindData(camBuffer_[frameIndex_], 
-                    &cameraUBO, sizeof(cameraUBO));
-
-                CameraPushConstants skyboxPush{};
-                skyboxPush.viewProj = glm::inverse(proj); 
-                skyboxPush.model = glm::inverse(view);
-
-                vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    geodesicRenderPipeline_.pipeline);
-                vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, 
-                    geodesicRenderPipeline_.pipelineLayout, 0, 1, 
-                    &geodesicRenderDescriptors_[frameIndex_].descriptorSet, 0, nullptr);
-                vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+                ImDrawData* drawData = ImGui::GetDrawData();
+                if(drawData != nullptr && drawData->CmdListsCount > 0)
+                {
+                    ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
+                }
             }
 
             vulkRenderer_->endRendering(commandBuffer);
@@ -252,6 +288,79 @@ class VulkApp {
                 VK_IMAGE_ASPECT_COLOR_BIT);
 
             VulkCommandUtils::endCommandBuffer(commandBuffer);
+        }
+
+        void initGUI() {
+            VkDescriptorPoolSize poolSizes[] = {
+                { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE },
+                { VK_DESCRIPTOR_TYPE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE }
+            };
+
+            VkDescriptorPoolCreateInfo poolCreateInfo = {};
+            poolCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+            poolCreateInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+            poolCreateInfo.maxSets = 0;
+
+            for(VkDescriptorPoolSize& poolSize : poolSizes)
+                poolCreateInfo.maxSets += poolSize.descriptorCount;
+            poolCreateInfo.poolSizeCount = (uint32_t)IM_ARRAYSIZE(poolSizes);
+            poolCreateInfo.pPoolSizes = poolSizes;
+
+            
+            VkResult res = vkCreateDescriptorPool(ctx_.device, &poolCreateInfo, 
+                nullptr, &pool);
+            chk(res, "vkCreateDescriptorPool");
+
+            IMGUI_CHECKVERSION();
+            ImGui::CreateContext();
+            ImGuiIO& io = ImGui::GetIO(); (void)io;
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+
+            // Setup Dear ImGui style
+            ImGuiStyle& style = ImGui::GetStyle();
+            ImGui::GetIO().FontGlobalScale = 1.5f;
+            ImGui::StyleColorsDark();
+
+            // style.FontSizeBase = 16.0f;           // Default to 13.0f when unspecified, which allows crisp legacy font for non-4K screens.
+            style.FrameRounding = 3.0f;
+            style.GrabRounding = 3.0f;
+
+            // Setup scaling
+            float main_scale = ImGui_ImplGlfw_GetContentScaleForMonitor(glfwGetPrimaryMonitor());
+            style.ScaleAllSizes(main_scale);        // Bake a fixed style scale. (until we have a solution for dynamic style scaling, changing this requires resetting Style + calling this again)
+            style.FontScaleDpi = main_scale;        // Set initial font scale. (in docking branch: using io.ConfigDpiScaleFonts=true automatically overrides this for every window depending on the current monitor)
+
+            // Setup Platform/Renderer backends
+            ImGui_ImplGlfw_InitForVulkan(vulkWindow_->getWindow(), true);
+            VkFormat swapchainFormat = vulkRenderer_->getSwapchainFormat().format;
+            VkFormat depthFormat = vulkRenderer_->getDepthImageFormat();
+            VkPipelineRenderingCreateInfo pipelineRenderingInfo = {
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR,
+                .colorAttachmentCount = 1,
+                .pColorAttachmentFormats = &swapchainFormat,
+                .depthAttachmentFormat = depthFormat,
+                .stencilAttachmentFormat = VK_FORMAT_UNDEFINED
+            };
+
+            ImGui_ImplVulkan_InitInfo init_info = {};
+            init_info.ApiVersion = VK_API_VERSION_1_3;              // Pass in your value of VkApplicationInfo::apiVersion, otherwise will default to header version.
+            init_info.Instance = ctx_.instance;
+            init_info.PhysicalDevice = ctx_.physicalDeviceInfo.physicalDevice;
+            init_info.Device = ctx_.device;
+            init_info.QueueFamily = ctx_.queueIndices.graphicsFamily;
+            init_info.Queue = ctx_.queueIndices.graphicsQueue;
+            init_info.PipelineCache = nullptr;
+            init_info.DescriptorPool = pool;
+            init_info.MinImageCount = MAXFRAMESINFLIGHT_;
+            init_info.ImageCount = MAXFRAMESINFLIGHT_;
+            init_info.Allocator = nullptr;
+            init_info.UseDynamicRendering = true;
+            init_info.PipelineInfoMain.PipelineRenderingCreateInfo = pipelineRenderingInfo;
+            init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+            init_info.CheckVkResultFn = chk;
+
+            ImGui_ImplVulkan_Init(&init_info);
         }
 
         void initCamera() {
@@ -393,7 +502,6 @@ class VulkApp {
 
 
 
-
         void setInputHandles() {
             // 1. Tell GLFW to store a pointer to this specific class instance
             glfwSetWindowUserPointer(vulkWindow_->getWindow(), this);
@@ -474,10 +582,6 @@ class VulkApp {
             }        
         }
 
-        void createComputePipe() {
-                 
-        }
-
         void createCommandHandler() {
             if(vulkCommandHandler_) { return; }
             try {
@@ -504,6 +608,8 @@ class VulkApp {
                 throw std::runtime_error(std::string("failed to create vulkan command buffers: ") + e.what());
             } 
         }
+
+
 
         void destroyWindow() {
             if(!vulkWindow_) {

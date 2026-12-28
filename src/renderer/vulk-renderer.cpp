@@ -10,6 +10,12 @@ VulkRenderer::VulkRenderer(VulkContext& ctx, GLFWwindow* window) : ctx_(ctx), wi
     createSwapchain();
     if(depthEnabled) { createDepthImage(); }
     createQueue();
+
+    std::cout << "instance=" << ctx_.instance
+                << " physicaldevice=" << ctx_.physicalDeviceInfo.physicalDevice
+                << " device=" << ctx_.device
+                << " graphicsfamily=" << ctx_.queueIndices.graphicsFamily
+                << " queue=" << ctx_.queueIndices.graphicsQueue << "\n";
 }
 
 VulkRenderer::~VulkRenderer() {
@@ -337,7 +343,7 @@ void VulkRenderer::createDevice() {
         VkResult res = vkCreateDevice(ctx_.physicalDeviceInfo.physicalDevice, 
             &createInfo, nullptr, &ctx_.device);
         chk(res, "vkCreateDevice");
-
+        volkLoadDevice(ctx_.device);
         std::cout << "Vulkan device created\n";
 
     } catch(const std::exception& e) {

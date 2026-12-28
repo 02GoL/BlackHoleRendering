@@ -1,6 +1,7 @@
 #include "vulk-descriptor-allocator.h"
 
 VulkDescriptorBuilder::VulkDescriptorBuilder(VkDevice device) : device_(device) {}
+
 VulkDescriptorBuilder::~VulkDescriptorBuilder() {}
 
 VulkDescriptor VulkDescriptorBuilder::build() { 

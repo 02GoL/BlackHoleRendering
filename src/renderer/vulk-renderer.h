@@ -16,6 +16,8 @@
 #include <string.h>
 #include <array>
 #include <random>
+#include <windows.h>
+#include <psapi.h>
 
 #ifdef NDEBUG
     constexpr bool enableValidationLayers = false;
@@ -80,6 +82,8 @@ class VulkRenderer {
 
         uint32_t getSwapchainImageCount() { return vulkSwapchain_->getSwapchainImageCount(); }
 
+        SystemResources getSystemResources();
+        
     private:
         int width_ = 0;
         int height_ = 0;

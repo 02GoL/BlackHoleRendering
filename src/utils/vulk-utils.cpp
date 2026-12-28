@@ -16,7 +16,15 @@ std::vector<char> readFile(const std::string& filename) {
     return buffer;
 }
 
-void chk(bool result, const std::string& message) {
+void chk(VkResult result) {
+    if(result != VK_SUCCESS) {
+		if(result < 0) {
+			exit(result);
+		}
+	}
+}
+
+void chk(VkResult result, const std::string& message) {
     if(result != VK_SUCCESS) {
 		std::cerr << "[vulkan] Error: " << message << " (" << result << ")\n";
 		if(result < 0) {

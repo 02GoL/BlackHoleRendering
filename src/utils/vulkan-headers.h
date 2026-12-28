@@ -1,6 +1,8 @@
 #pragma once
 
-#define GLFW_INCLUDE_NONE
-#include <volk/volk.h>
+#include <volk.h>
+
+#define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+
 #include <vma/vk_mem_alloc.h>

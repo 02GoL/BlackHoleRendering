@@ -5,6 +5,7 @@ VulkSwapchain::VulkSwapchain(VulkContext& ctx, uint32_t width, uint32_t height)
     createSwapchain();
     createImages();
 }
+
 VulkSwapchain::~VulkSwapchain() {
     destroyImages();
     vkDestroySwapchainKHR(ctx_.device, swapchain_, NULL);

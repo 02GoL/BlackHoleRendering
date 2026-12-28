@@ -10,7 +10,10 @@
 
 std::vector<char> readFile(const std::string& filename);
 
-void chk(bool result, const std::string& message);
+void chk(VkResult err);
+
+void chk(VkResult result, const std::string& message);
+
 bool hasStencilComponent(VkFormat Format);
 
 namespace VulkCommandUtils {

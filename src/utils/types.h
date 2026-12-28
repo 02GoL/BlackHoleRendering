@@ -89,6 +89,15 @@ struct VulkPipelineState {
     VkPipelineLayout pipelineLayout = nullptr;
 };
 
+struct SystemResources {
+    uint32_t cpu = 0.0f;
+    uint32_t gpu = 0.0f;
+    uint32_t ram = 0.0f;
+    uint32_t ramTotal = 0.0f;
+    uint32_t vram = 0.0f;
+    uint32_t vramTotal = 0.0f;
+    uint32_t fps = 0.0f;
+};
 
 struct Vertex {
     glm::vec3 position;
